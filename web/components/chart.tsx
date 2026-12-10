@@ -151,7 +151,7 @@ export function ChartCard(props: Props) {
                   <td className="py-1 pr-3">{xFormat ? xFormat(d[xKey]) : d[xKey]}</td>
                   {series.map((s) => (
                     <td key={s.key} className="py-1 pr-3 text-right">
-                      {d[s.key] === null || d[s.key] === undefined ? "â€“" : yFormat ? yFormat(Number(d[s.key])) : d[s.key]}
+                      {d[s.key] === null || d[s.key] === undefined ? "–" : yFormat ? yFormat(Number(d[s.key])) : d[s.key]}
                     </td>
                   ))}
                 </tr>

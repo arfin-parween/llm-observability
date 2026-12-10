@@ -19,9 +19,13 @@ export function FiltersProvider({ children }: { children: React.ReactNode }) {
   const [project, setProjectState] = useState("");
 
   useEffect(() => {
+    // URL (?range=30d&project=x) wins over the last saved choice, so links are shareable.
+    const url = new URLSearchParams(window.location.search);
     const saved = JSON.parse(localStorage.getItem("llmobs.filters") ?? "{}");
-    if (saved.range) setRangeState(saved.range);
-    if (saved.project !== undefined) setProjectState(saved.project);
+    const r = url.get("range") ?? saved.range;
+    if (r && RANGES.some((x) => x.key === r)) setRangeState(r as RangeKey);
+    const p = url.get("project") ?? saved.project;
+    if (p !== undefined && p !== null) setProjectState(p);
   }, []);
 
   const persist = (r: RangeKey, p: string) => localStorage.setItem("llmobs.filters", JSON.stringify({ range: r, project: p }));

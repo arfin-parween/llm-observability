@@ -2,6 +2,21 @@
 
 See what your Claude-powered app is doing in production: what it costs, how fast it is, where it fails and how good its answers are.
 
+![Overview: cost by model, requests, latency and error rate](docs/overview.png)
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/trace-detail.png" alt="Trace detail: span waterfall of an agent run with the prompt, response and eval controls"></td>
+    <td width="50%"><img src="docs/evals.png" alt="Evals: LLM-as-judge scores by prompt version and over time"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Trace detail</b>: every LLM call and step in one request</td>
+    <td align="center"><b>Evals</b>: judge scores by prompt version and over time</td>
+  </tr>
+</table>
+
+<sub>Screenshots show the synthetic demo data from <code>server/seed.py</code>.</sub>
+
 It has three parts:
 
 | Part | What it does |
@@ -37,6 +52,8 @@ npm run dev                       # http://localhost:3000
 ```
 
 Demo data is flagged as synthetic, and the dashboard shows a banner whenever it is in view. Remove it with `python seed.py --clear`.
+
+Filters can go in the URL, so a view can be shared as a link: `http://localhost:3000/evals?range=30d&project=support-bot`.
 
 ## Instrument your app
 

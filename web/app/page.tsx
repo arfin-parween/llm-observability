@@ -45,7 +45,7 @@ export default function Overview() {
         <StatTile label="Latency p95" value={fmtMs(c?.latency_p95)} current={c?.latency_p95} previous={p?.latency_p95} goodWhen="down" hint="Successful calls only" />
         <StatTile label="Time to first token p50" value={fmtMs(c?.ttft_p50)} current={c?.ttft_p50} previous={p?.ttft_p50} goodWhen="down" hint="Streaming calls only" />
         <StatTile label="Cache hit rate" value={fmtPct(c?.cache_hit_rate)} current={c?.cache_hit_rate} previous={p?.cache_hit_rate} goodWhen="up" hint="Cache-read tokens / all input tokens" />
-        <StatTile label="Eval score (1â€“5)" value={fmtScore(c?.eval_avg)} current={c?.eval_avg} previous={p?.eval_avg} goodWhen="up" />
+        <StatTile label="Eval score (1–5)" value={fmtScore(c?.eval_avg)} current={c?.eval_avg} previous={p?.eval_avg} goodWhen="up" />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
