@@ -12,7 +12,9 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from . import db, evals
+from pydantic import Field, field_validator
+
+from . import budgets, db, evals
 
 log = logging.getLogger("llmobs.server")
 
@@ -27,6 +29,7 @@ Range = Literal["1h", "24h", "7d", "30d"]
 @app.on_event("startup")
 def _startup() -> None:
     db.init()
+    budgets.start_checker()
 
 
 # ---------------------------------------------------------------- helpers
@@ -376,6 +379,130 @@ def evals_summary(range_: Range = Query("7d", alias="range"), project: str | Non
         "recent": sorted(per_span.values(), key=lambda s: s["started_at"], reverse=True)[:50],
         "synthetic_count": sum(1 for s in per_span.values() if s["synthetic"]),
     }
+
+
+# ---------------------------------------------------------------- budgets & alerts
+
+class BudgetBody(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    project: str | None = None
+    period: Literal["daily", "monthly"] = "daily"
+    limit_usd: float = Field(gt=0)
+    thresholds: list[int] = [50, 80, 100]
+    webhook_url: str | None = None
+    enabled: bool = True
+
+    @field_validator("thresholds")
+    @classmethod
+    def _thresholds(cls, v: list[int]) -> list[int]:
+        v = sorted(set(v))
+        if not v or any(t <= 0 or t > 1000 for t in v):
+            raise ValueError("thresholds must be percentages between 1 and 1000")
+        return v
+
+    @field_validator("webhook_url")
+    @classmethod
+    def _webhook(cls, v: str | None) -> str | None:
+        v = (v or "").strip() or None
+        if v and not v.startswith(("https://", "http://")):
+            raise ValueError("webhook URL must start with https:// or http://")
+        return v
+
+    @field_validator("project")
+    @classmethod
+    def _project(cls, v: str | None) -> str | None:
+        return (v or "").strip() or None
+
+
+class BudgetPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    project: str | None = None
+    period: Literal["daily", "monthly"] | None = None
+    limit_usd: float | None = Field(default=None, gt=0)
+    thresholds: list[int] | None = None
+    webhook_url: str | None = None  # "" clears it; omit to keep it
+    enabled: bool | None = None
+
+
+def _with_status(b: dict[str, Any]) -> dict[str, Any]:
+    last = db.query("SELECT * FROM alerts WHERE budget_id = ? AND message IS NOT NULL ORDER BY fired_at DESC LIMIT 1", (b["id"],))
+    return {**b, "status": budgets.status(b), "last_alert": last[0] if last else None}
+
+
+@app.get("/api/budgets")
+def list_budgets() -> list[dict[str, Any]]:
+    return [_with_status(b) for b in budgets.list_budgets()]
+
+
+@app.post("/api/budgets", status_code=201)
+def create_budget(body: BudgetBody) -> dict[str, Any]:
+    with db.tx() as c:
+        cur = c.execute(
+            "INSERT INTO budgets (name, project, period, limit_usd, thresholds, webhook_url, enabled, created_at)"
+            " VALUES (?,?,?,?,?,?,?,?)",
+            (body.name, body.project, body.period, body.limit_usd, db.j(body.thresholds), body.webhook_url,
+             int(body.enabled), time.time()),
+        )
+        budget_id = cur.lastrowid
+    budgets.check_all()  # a budget created mid-period may already be over a threshold
+    return _with_status(budgets.get_budget(budget_id))
+
+
+@app.patch("/api/budgets/{budget_id}")
+def update_budget(budget_id: int, patch: BudgetPatch) -> dict[str, Any]:
+    current = budgets.get_budget(budget_id, mask=False)
+    if not current:
+        raise HTTPException(404, "budget not found")
+    changes = patch.model_dump(exclude_unset=True)
+    merged = BudgetBody(**{**{k: current[k] for k in BudgetBody.model_fields}, **changes})
+    with db.tx() as c:
+        c.execute(
+            "UPDATE budgets SET name=?, project=?, period=?, limit_usd=?, thresholds=?, webhook_url=?, enabled=? WHERE id=?",
+            (merged.name, merged.project, merged.period, merged.limit_usd, db.j(merged.thresholds), merged.webhook_url,
+             int(merged.enabled), budget_id),
+        )
+    budgets.check_all()
+    return _with_status(budgets.get_budget(budget_id))
+
+
+@app.delete("/api/budgets/{budget_id}")
+def delete_budget(budget_id: int) -> dict[str, bool]:
+    with db.tx() as c:
+        c.execute("DELETE FROM alerts WHERE budget_id = ?", (budget_id,))
+        deleted = c.execute("DELETE FROM budgets WHERE id = ?", (budget_id,)).rowcount
+    if not deleted:
+        raise HTTPException(404, "budget not found")
+    return {"ok": True}
+
+
+@app.post("/api/budgets/{budget_id}/test")
+def test_budget_webhook(budget_id: int) -> dict[str, Any]:
+    b = budgets.get_budget(budget_id, mask=False)
+    if not b:
+        raise HTTPException(404, "budget not found")
+    if not b["webhook_url"]:
+        raise HTTPException(400, "this budget has no webhook URL")
+    st = budgets.status(b)
+    message = "🧪 Test alert from LLM Observability\n" + budgets.build_message(b, st, 0).split("\n", 1)[1]
+    try:
+        budgets.post_webhook(b["webhook_url"], message, {"test": True, "budget_id": b["id"], "budget": b["name"]})
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"webhook call failed: {e}") from e
+    return {"ok": True}
+
+
+@app.post("/api/budgets/check")
+def check_budgets_now() -> dict[str, Any]:
+    return {"fired": budgets.check_all()}
+
+
+@app.get("/api/alerts")
+def list_alerts(limit: int = Query(100, le=500)) -> list[dict[str, Any]]:
+    return db.query(
+        "SELECT a.*, b.name AS budget_name, b.project, b.period FROM alerts a JOIN budgets b ON b.id = a.budget_id"
+        " WHERE a.message IS NOT NULL ORDER BY a.fired_at DESC LIMIT ?",
+        (limit,),
+    )
 
 
 @app.get("/api/health")

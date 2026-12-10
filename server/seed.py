@@ -203,8 +203,10 @@ def main() -> None:
         c.execute("DELETE FROM feedback WHERE span_id IN (SELECT id FROM spans WHERE synthetic = 1)")
         c.execute("DELETE FROM traces WHERE id IN (SELECT trace_id FROM spans WHERE synthetic = 1)")
         c.execute("DELETE FROM spans WHERE synthetic = 1")
+        c.execute("DELETE FROM alerts WHERE budget_id IN (SELECT id FROM budgets WHERE name LIKE 'Demo: %')")
+        c.execute("DELETE FROM budgets WHERE name LIKE 'Demo: %'")
     if args.clear:
-        print("Removed synthetic data.")
+        print("Removed synthetic data and demo budgets.")
         return
 
     now = time.time()
@@ -227,6 +229,16 @@ def main() -> None:
     with db.tx() as c:
         c.executemany("INSERT INTO evals (span_id, criterion, score, reasoning, judge_model, created_at) VALUES (?,?,?,?,?,?)", evals)
         c.executemany("INSERT INTO feedback (span_id, score, comment, created_at) VALUES (?,?,?,?)", feedback)
+    with db.tx() as c:  # demo budgets, no webhook: alerts are only recorded in the dashboard
+        c.executemany(
+            "INSERT INTO budgets (name, project, period, limit_usd, thresholds, webhook_url, enabled, created_at)"
+            " VALUES (?,?,?,?,?,NULL,1,?)",
+            [
+                ("Demo: support-bot daily", "support-bot", "daily", 0.40, "[50, 80, 100]", now),
+                ("Demo: code-agent daily", "code-agent", "daily", 4.00, "[50, 80, 100]", now),
+                ("Demo: all projects monthly", None, "monthly", 250.00, "[50, 80, 100]", now),
+            ],
+        )
     traces = len({s["trace_id"] for s in all_spans})
     print(f"Seeded {traces} synthetic traces, {len(all_spans)} spans, {len(evals) // 4} evaluated responses into {db.DB_PATH}")
 

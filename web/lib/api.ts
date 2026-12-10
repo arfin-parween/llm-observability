@@ -148,6 +148,46 @@ export type TraceDetail = {
   spans: Span[];
 };
 
+export type BudgetLevel = "ok" | "trending_over" | "warning" | "over";
+
+export type Budget = {
+  id: number;
+  name: string;
+  project: string | null;
+  period: "daily" | "monthly";
+  limit_usd: number;
+  thresholds: number[];
+  webhook_url: string | null; // masked
+  has_webhook: boolean;
+  enabled: boolean;
+  created_at: number;
+  status: {
+    period_start: number;
+    period_end: number;
+    spend_usd: number;
+    percent_used: number;
+    forecast_usd: number | null;
+    level: BudgetLevel;
+  };
+  last_alert: Alert | null;
+};
+
+export type Alert = {
+  id: number;
+  budget_id: number;
+  budget_name?: string;
+  project?: string | null;
+  period?: string;
+  period_start: number;
+  threshold: number;
+  spend_usd: number;
+  limit_usd: number;
+  message: string;
+  fired_at: number;
+  delivery: "sent" | "failed" | "no webhook" | "pending";
+  delivery_error: string | null;
+};
+
 export type EvalSummary = {
   criteria: string[];
   evaluated: number;

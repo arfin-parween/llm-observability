@@ -1,5 +1,6 @@
 "use client";
 
+import { BudgetStrip } from "@/components/budget";
 import { ChartCard } from "@/components/chart";
 import { FilterBar, useFilters } from "@/components/filters";
 import { Card, DemoBanner, ErrorNote, ModelChip, StatTile } from "@/components/ui";
@@ -37,6 +38,7 @@ export default function Overview() {
 
       <ErrorNote error={summary.error} />
       <DemoBanner count={summary.data?.synthetic_count ?? 0} />
+      <BudgetStrip />
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
         <StatTile label="Cost" value={fmtUSD(c?.cost_usd)} current={c?.cost_usd} previous={p?.cost_usd} goodWhen="down" />

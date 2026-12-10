@@ -22,8 +22,8 @@ It has three parts:
 | Part | What it does |
 |---|---|
 | `sdk/` (`llmobs`) | Wraps the Anthropic Python SDK. Every `messages.create` / `messages.stream` call is recorded with tokens (including cache reads and writes), cost, latency, time to first token, errors, prompt and response. Calls can be grouped into traces with nested steps. |
-| `server/` | FastAPI collector that stores spans in SQLite and serves the metrics API. It also runs the LLM-as-judge evals with Claude. |
-| `web/` | Next.js dashboard with four pages: **Overview** (cost, volume, latency, errors, cache hit rate, eval score), **Traces** (search and filter), **Trace detail** (span waterfall, prompt and response, evals, feedback) and **Evals** (scores by prompt version and over time). |
+| `server/` | FastAPI collector that stores spans in SQLite and serves the metrics API. It also runs the LLM-as-judge evals with Claude and checks budgets every minute. |
+| `web/` | Next.js dashboard with five pages: **Overview** (cost, volume, latency, errors, cache hit rate, eval score), **Traces** (search and filter), **Trace detail** (span waterfall, prompt and response, evals, feedback), **Evals** (scores by prompt version and over time) and **Budgets** (spend limits with Slack/Discord alerts). |
 
 ```
 your app ──llmobs──▶ POST /api/ingest ──▶ SQLite ◀── FastAPI ◀── Next.js dashboard
@@ -110,6 +110,32 @@ The server needs Anthropic credentials for this (`ANTHROPIC_API_KEY`, or an `ant
 
 To compare prompts, tag calls with `prompt_version`. The Evals page charts each version's scores side by side. Thumbs up/down on a span records user feedback next to the judge scores.
 
+## Budget alerts
+
+![Budgets: spend against limits, with thresholds and forecasts](docs/budgets.png)
+
+On the **Budgets** page, create a spending limit for one project or for all of them, per UTC day or month. Each budget has alert thresholds (50%, 80% and 100% by default) and an optional webhook URL.
+
+- The server checks every budget once a minute. The first time spend crosses a threshold in a period, it records an alert and posts to the webhook. Each threshold alerts **once per period**, even across server restarts. If spend jumps past several thresholds at once, you get one message for the highest.
+- The webhook body has `text` (Slack) and `content` (Discord), so incoming webhooks from both work without changes. It also carries an `llmobs` object with the numbers, for any other endpoint.
+- Each budget shows spend so far, percent used and a straight-line forecast for the end of the period. A budget whose forecast exceeds its limit is marked **Forecast over limit** before any threshold fires.
+- Budgets that need attention also appear in a strip at the top of the Overview page.
+- **Send test** posts a sample message so you can check the webhook. The full webhook URL is never returned by the API.
+
+| Variable | Default | |
+|---|---|---|
+| `LLMOBS_ALERT_INTERVAL` | `60` | Seconds between checks; `0` turns the checker off |
+| `LLMOBS_DASHBOARD_URL` | `http://localhost:3000` | Link included in alert messages |
+
+A Slack alert looks like this:
+
+> ⚠️ Budget *Support bot daily* reached 80% of its limit
+> Spend today (UTC): $41.20 of $50.00 (82%) for project `support-bot`.
+> Forecast for the full period: $63.10.
+> Dashboard: http://localhost:3000/budgets
+
+`seed.py` adds three demo budgets (names start with `Demo:`, no webhook), and `seed.py --clear` removes them.
+
 ## API
 
 | Method | Path | |
@@ -123,20 +149,27 @@ To compare prompts, tag calls with `prompt_version`. The Evals page charts each 
 | POST | `/api/evals/run` | Queue the judge for the latest N unevaluated responses |
 | POST | `/api/spans/{id}/feedback` | `{"score": 1 \| -1, "comment": "..."}` |
 | GET | `/api/evals/summary` | Scores by criterion, by prompt version and by day |
+| GET / POST | `/api/budgets` | List budgets with current spend and forecast, or create one |
+| PATCH / DELETE | `/api/budgets/{id}` | Update (send `"webhook_url": ""` to remove the webhook) or delete |
+| POST | `/api/budgets/{id}/test` | Send a test message to the budget's webhook |
+| POST | `/api/budgets/check` | Run the budget check now instead of waiting for the next minute |
+| GET | `/api/alerts` | Alert history with delivery status |
 
 `range` is one of `1h`, `24h`, `7d` or `30d`.
 
 ## Tests
 
 ```bash
-python -m pytest sdk/tests
+python -m pytest sdk/tests server/tests
 ```
 
-The tests run offline: a mocked HTTP transport stands in for the Claude API. They cover plain calls, both streaming styles, async, error capture, trace nesting and pricing.
+The tests run offline.
+
+- **SDK tests:** a mocked HTTP transport stands in for the Claude API. They cover plain calls, both streaming styles, async, error capture, trace nesting and pricing.
+- **Budget tests:** these use a temporary database and a local HTTP server in place of Slack. They check that thresholds fire once per period, that project and period scoping work, that failed deliveries are recorded, and that validation and test messages behave correctly.
 
 ## Ideas for next steps
 
-- Budget alerts: a daily-spend threshold per project that posts to Slack.
 - Swap SQLite for Postgres or ClickHouse once you pass a few million spans.
 - Export to OpenTelemetry so traces also reach an existing Grafana or Jaeger setup.
 - Instrument `client.beta.messages` and the tool runner.

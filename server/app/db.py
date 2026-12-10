@@ -77,6 +77,30 @@ CREATE TABLE IF NOT EXISTS feedback (
     created_at REAL
 );
 CREATE INDEX IF NOT EXISTS idx_feedback_span ON feedback(span_id);
+CREATE TABLE IF NOT EXISTS budgets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    project TEXT,                 -- NULL = all projects
+    period TEXT NOT NULL,         -- 'daily' | 'monthly' (UTC)
+    limit_usd REAL NOT NULL,
+    thresholds TEXT NOT NULL,     -- JSON list of percentages, e.g. [50, 80, 100]
+    webhook_url TEXT,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at REAL
+);
+CREATE TABLE IF NOT EXISTS alerts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    budget_id INTEGER NOT NULL,
+    period_start REAL NOT NULL,
+    threshold INTEGER NOT NULL,
+    spend_usd REAL,
+    limit_usd REAL,
+    message TEXT,
+    fired_at REAL,
+    delivery TEXT,                -- 'sent' | 'failed' | 'no webhook'
+    delivery_error TEXT,
+    UNIQUE (budget_id, period_start, threshold)
+);
 """
 
 _local = threading.local()

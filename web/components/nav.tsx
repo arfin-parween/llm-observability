@@ -7,6 +7,7 @@ const LINKS = [
   { href: "/", label: "Overview" },
   { href: "/traces", label: "Traces" },
   { href: "/evals", label: "Evals" },
+  { href: "/budgets", label: "Budgets" },
 ];
 
 export function Nav() {
